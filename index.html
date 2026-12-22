@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>שיר היונה</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:Arial,sans-serif;color:#172842;background:#eef1f5;font-size:16px}
+body{margin:0;padding:clamp(12px,4vw,32px)}
+main{max-width:690px;margin:auto;background:#fff;border:1px solid #d6dce5;border-radius:16px;padding:clamp(16px,4vw,30px);box-shadow:0 5px 24px #22334413}
+h1{margin:0 0 22px;font-size:30px;text-align:center}
+button{font:inherit;cursor:pointer;padding:10px 13px;border:1px solid #bfc9d8;border-radius:8px;background:#f7f9fc;color:#172943;min-height:42px}
+button:hover:not(:disabled){background:#e8eef8}
+button.active,button.primary{background:#245bbb;color:white;border-color:#245bbb}
+button.active:hover:not(:disabled),button.primary:hover:not(:disabled){background:#174a9d}
+button:disabled{opacity:.45;cursor:default}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.track{display:grid;grid-template-columns:64px minmax(68px,1fr) 44px 60px 60px;gap:8px;align-items:center;padding:13px 0;border-bottom:1px solid #e2e6ec}
+.track button{padding:6px;font-size:14px}
+.value{font-variant-numeric:tabular-nums;text-align:center;direction:ltr}
+input[type=range]{accent-color:#245bbb;min-width:0;width:100%;margin:0;direction:ltr;height:32px}
+.master{display:flex;align-items:center;gap:10px;margin:16px 0}
+.master label{white-space:nowrap}
+.master input{flex:1}
+.transport{display:grid;grid-template-columns:1fr 1.5fr 1fr 1fr;gap:8px;direction:ltr;margin-top:16px}
+.transport button{direction:rtl}
+#time{direction:ltr;font-variant-numeric:tabular-nums;text-align:center;font-size:17px}
+#status{padding:12px;background:#eef4ff;border-radius:8px;text-align:center;margin:12px 0}
+#status[hidden]{display:none}
+#reset{display:block;margin-top:10px;margin-inline-start:auto;font-size:14px;padding:6px 10px;min-height:36px}
+@media(max-width:380px){.track{grid-template-columns:54px minmax(55px,1fr) 37px 48px 48px;gap:5px}.track button{font-size:12px}.transport button{padding:8px 3px;font-size:14px}}
+</style>
+</head>
+<body><main>
+<h1>שיר היונה</h1>
+<div class="modes"><button id="mixMode" class="active" aria-pressed="true">מיקסר קולות</button><button id="originalMode" aria-pressed="false">כולם – מקור</button></div>
+<div id="tracks"></div>
+<button id="reset">איפוס עוצמות</button>
+<div class="master"><label for="master">עוצמה כללית</label><input id="master" type="range" min="0" max="100" value="80"><span id="masterVal" class="value">80%</span></div>
+<div id="status" role="status">טוען שמע…</div>
+<input id="seek" type="range" min="0" max="1" step="0.01" value="0" disabled aria-label="מיקום בהשמעה">
+<div id="time">0:00 / 0:00</div>
+<div class="transport"><button id="back" disabled>−10 שנ׳</button><button id="play" class="primary" disabled>▶ נגן</button><button id="stop" disabled>■ עצור</button><button id="forward" disabled>+10 שנ׳</button></div>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const tracks=[['סופרן','soprano'],['אלט','alto'],['גברים','men'],['כולם','all']].map(([name,file],i)=>({name,file,i,buffer:null,volume:1,mute:false,solo:false,source:null,gain:null}));
+let ctx,output,mode='mix',playing=false,position=0,started=0,duration=0,ready=false,raf=0,seeking=false,generation=0;
+function initContext(){
+ if(ctx)return ctx;
+ const Audio=window.AudioContext||window.webkitAudioContext;
+ ctx=new Audio();
+ output=ctx.createGain();
+ const limiter=ctx.createDynamicsCompressor();
+ limiter.threshold.value=-3;limiter.knee.value=3;limiter.ratio.value=12;limiter.attack.value=.003;limiter.release.value=.15;
+ output.connect(limiter).connect(ctx.destination);output.gain.value=Number($('master').value)/100;
+ return ctx;
+}
+for(const t of tracks.slice(0,3)){
+ const d=document.createElement('div');d.className='track';
+ d.innerHTML='<label for="volume'+t.i+'">'+t.name+'</label><input id="volume'+t.i+'" type="range" min="0" max="100" value="100"><span class="value">100%</span><button aria-pressed="false">השתק</button><button aria-pressed="false">סולו</button>';
+ $('tracks').append(d);
+ const slider=d.querySelector('input'),val=d.querySelector('.value'),[mute,solo]=d.querySelectorAll('button');
+ Object.assign(t,{slider,val,muteButton:mute,soloButton:solo});
+ slider.oninput=()=>{t.volume=Number(slider.value)/100;val.textContent=slider.value+'%';updateGains()};
+ mute.onclick=()=>{t.mute=!t.mute;updateGains()};
+ solo.onclick=()=>{t.solo=!t.solo;updateGains()};
+}
+function selected(button,on){button.classList.toggle('active',on);button.setAttribute('aria-pressed',String(on))}
+function updateGains(){
+ const solo=tracks.slice(0,3).some(t=>t.solo);
+ for(const t of tracks){
+  if(t.i<3){selected(t.muteButton,t.mute);selected(t.soloButton,t.solo);for(const e of [t.slider,t.muteButton,t.soloButton])e.disabled=mode==='original'}
+  if(t.gain){
+   const g=t.i===3?(mode==='original'?1:0):(mode==='mix'&&!t.mute&&(!solo||t.solo)?t.volume/Math.sqrt(3):0);
+   t.gain.gain.setTargetAtTime(g,ctx.currentTime,.012);
+  }
+ }
+ selected($('mixMode'),mode==='mix');selected($('originalMode'),mode==='original');$('reset').disabled=mode==='original';
+}
+function status(m){$('status').textContent=m;$('status').hidden=!m}
+function fmt(n){n=Math.floor(Math.max(0,n));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')}
+function now(){return Math.min(duration,Math.max(0,playing?position+Math.max(0,ctx.currentTime-started):position))}
+function paint(p){$('seek').value=p;$('time').textContent=fmt(p)+' / '+fmt(duration)}
+function tick(){
+ if(!playing)return;
+ const p=now();
+ if(p>=duration){pause();position=duration;paint(position);return;}
+ if(!seeking)paint(p);
+ raf=requestAnimationFrame(tick);
+}
+async function prepare(){
+ if(location.protocol==='file:'){status('לבדיקה מקומית יש להפעיל את Start_Local.bat במקום לפתוח את index.html ישירות.');return;}
+ try{
+  const c=initContext();
+  for(const t of tracks){
+   const response=await fetch('./audio/'+t.file+'.mp3');
+   if(!response.ok)throw Error(t.name+' ('+response.status+')');
+   t.buffer=await c.decodeAudioData(await response.arrayBuffer());
+  }
+  duration=Math.max(...tracks.map(t=>t.buffer.duration));
+  $('seek').max=duration;
+  ready=true;
+  for(const id of ['play','stop','back','forward','seek','mixMode','originalMode'])$(id).disabled=false;
+  status('');paint(0);
+ }catch(e){status('טעינת השמע נכשלה. רענן את הדף ונסה שוב.');console.error(e)}
+}
+async function play(){
+ if(!ready||playing)return;
+ const rev=++generation;
+ await ctx.resume();
+ if(rev!==generation||playing)return;
+ if(position>=duration-.01)position=0;
+ started=ctx.currentTime+.035;
+ for(const t of tracks){
+  if(position>=t.buffer.duration)continue;
+  const source=ctx.createBufferSource(),gain=ctx.createGain();
+  source.buffer=t.buffer;gain.gain.value=0;source.connect(gain).connect(output);
+  t.source=source;t.gain=gain;source.start(started,position);
+ }
+ playing=true;updateGains();$('play').textContent='Ⅱ השהה';tick();
+}
+function pause(){
+ generation++;
+ if(playing)position=now();
+ playing=false;cancelAnimationFrame(raf);
+ for(const t of tracks){
+  if(!t.source)continue;
+  try{t.source.stop()}catch{}
+  t.source.disconnect();t.gain.disconnect();t.source=t.gain=null;
+ }
+ $('play').textContent='▶ נגן';if(!seeking)paint(position);
+}
+function stop(){pause();position=0;paint(0)}
+function handlePlay(){play().catch(e=>{status('לא ניתן להתחיל בהשמעה. נסה שוב.');console.error(e)})}
+function jump(p){const was=playing;seeking=false;pause();position=Math.min(duration,Math.max(0,p));paint(position);if(was&&position<duration)handlePlay()}
+$('play').onclick=()=>playing?pause():handlePlay();
+$('stop').onclick=stop;$('back').onclick=()=>jump(now()-10);$('forward').onclick=()=>jump(now()+10);
+$('seek').oninput=()=>{seeking=true;$('time').textContent=fmt(Number($('seek').value))+' / '+fmt(duration)};
+$('seek').onchange=()=>jump(Number($('seek').value));
+$('mixMode').onclick=()=>{mode='mix';updateGains()};
+$('originalMode').onclick=()=>{mode='original';updateGains()};
+$('reset').onclick=()=>{for(const t of tracks.slice(0,3)){t.volume=1;t.mute=t.solo=false;t.slider.value=100;t.val.textContent='100%'}updateGains()};
+$('master').oninput=()=>{const v=Number($('master').value);$('masterVal').textContent=v+'%';if(output)output.gain.setTargetAtTime(v/100,ctx.currentTime,.015)};
+updateGains();prepare();
+</script>
+</body></html>
