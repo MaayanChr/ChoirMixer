@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>שיר היונה – 1.4</title>
+<title>שיר היונה – 1.5</title>
 <style>
 *{box-sizing:border-box}
 :root{font-family:Arial,sans-serif;color:#172842;background:#eef1f5;font-size:16px}
@@ -22,6 +22,11 @@ input[type=range]{accent-color:#245bbb;min-width:0;width:100%;margin:0;direction
 .master{display:flex;align-items:center;gap:10px;margin:16px 0}
 .master label{white-space:nowrap}
 .master input{flex:1}
+.speed{display:flex;align-items:center;gap:8px;margin:8px 0 12px;flex-wrap:nowrap}
+.speed label{white-space:nowrap}
+.speed input{flex:1;min-width:0}
+.speed .value{min-width:44px}
+.speed button{min-height:36px;padding:4px 8px;font-size:14px;white-space:nowrap}
 .transport{display:grid;grid-template-columns:1fr 1.5fr 1fr 1fr;gap:8px;direction:ltr;margin-top:16px}
 .transport button{direction:rtl}
 #time{direction:ltr;font-variant-numeric:tabular-nums;text-align:center;font-size:17px}
@@ -55,6 +60,7 @@ input[type=range]{accent-color:#245bbb;min-width:0;width:100%;margin:0;direction
 <div id="tracks"></div>
 <button id="reset">איפוס עוצמות</button>
 <div class="master"><label for="master">עוצמה כללית</label><input id="master" type="range" min="0" max="100" value="80"><span id="masterVal" class="value">80%</span></div>
+<div class="speed"><label for="speed">מהירות</label><input id="speed" type="range" min="0.5" max="2" step="0.1" value="1" disabled><span id="speedVal" class="value">1.0×</span><button id="speedReset" disabled title="חזרה למהירות רגילה">1×</button></div>
 <div id="status" role="status">טוען שמע…</div>
 <input id="seek" type="range" min="0" max="1" step="0.01" value="0" disabled aria-label="מיקום בהשמעה">
 <div id="time">0:00 / 0:00</div>
@@ -65,6 +71,7 @@ input[type=range]{accent-color:#245bbb;min-width:0;width:100%;margin:0;direction
 const $=id=>document.getElementById(id);
 const tracks=[['סופרן','soprano'],['אלט','alto'],['גברים','men'],['פסנתר','piano']].map(([name,file],i)=>({name,file,i,buffer:null,volume:1,mute:false,solo:false,source:null,gain:null}));
 let ctx,output,playing=false,position=0,started=0,duration=0,ready=false,raf=0,seeking=false,generation=0;
+let stretcher=null,rate=1;
 function initContext(){
  if(ctx)return ctx;
  const Audio=window.AudioContext||window.webkitAudioContext;
@@ -99,7 +106,7 @@ function updateGains(){
 }
 function status(m){$('status').textContent=m;$('status').hidden=!m}
 function fmt(n){n=Math.floor(Math.max(0,n));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')}
-function now(){return Math.min(duration,Math.max(0,playing?position+Math.max(0,ctx.currentTime-started):position))}
+function now(){return Math.min(duration,Math.max(0,playing?position+Math.max(0,ctx.currentTime-started)*rate:position))}
 function paint(p){$('seek').value=p;$('time').textContent=fmt(p)+' / '+fmt(duration)}
 function tick(){
  if(!playing)return;
@@ -108,20 +115,59 @@ function tick(){
  if(!seeking)paint(p);
  raf=requestAnimationFrame(tick);
 }
+async function initStretcher(c){
+ if(!c.audioWorklet||typeof AudioWorkletNode!=='function')return false;
+ try{
+  await c.audioWorklet.addModule('./pitch-stretch-worklet.js?v=1.5');
+  stretcher=new AudioWorkletNode(c,'choir-stretch',{numberOfInputs:0,numberOfOutputs:tracks.length,outputChannelCount:tracks.map(()=>2)});
+  stretcher.port.onmessage=({data:m})=>{
+   if(m.type==='ended'&&playing&&m.generation===generation){
+    pause();position=duration;paint(position);
+   }
+  };
+  for(const t of tracks){
+   t.gain=c.createGain();t.gain.gain.value=0;
+   stretcher.connect(t.gain,t.i,0);t.gain.connect(output);
+  }
+  updateGains();
+  return true;
+ }catch(e){
+  console.warn('Pitch-preserving playback unavailable',e);
+  if(stretcher){try{stretcher.disconnect()}catch(_){}}
+  stretcher=null;
+  for(const t of tracks){if(t.gain){try{t.gain.disconnect()}catch(_){}t.gain=null}}
+  return false;
+ }
+}
+function setRate(value){
+ const v=Math.max(.5,Math.min(2,Math.round(Number(value)*10)/10));
+ if(!Number.isFinite(v)||(!stretcher&&v!==1))return;
+ if(playing){position=now();started=Math.max(started,ctx.currentTime)}
+ rate=v;
+ $('speed').value=String(v);$('speedVal').textContent=v.toFixed(1)+'×';
+ if(stretcher)stretcher.port.postMessage({type:'rate',rate:v});
+}
 async function prepare(){
  if(location.protocol==='file:'){status('לבדיקה מקומית יש להפעיל את Start_Local.bat במקום לפתוח את index.html ישירות.');return;}
  try{
   const c=initContext();
+  const stretchReady=await initStretcher(c);
   for(const t of tracks){
    const response=await fetch('./audio/'+t.file+'.mp3');
    if(!response.ok)throw Error(t.name+' ('+response.status+')');
-   t.buffer=await c.decodeAudioData(await response.arrayBuffer());
+   const buffer=await c.decodeAudioData(await response.arrayBuffer());
+   duration=Math.max(duration,buffer.duration);
+   if(stretchReady){
+    const left=buffer.getChannelData(0).slice();
+    const right=buffer.getChannelData(Math.min(1,buffer.numberOfChannels-1)).slice();
+    stretcher.port.postMessage({type:'track',index:t.i,channels:[left,right]},[left.buffer,right.buffer]);
+   }else t.buffer=buffer;
   }
-  duration=Math.max(...tracks.map(t=>t.buffer.duration));
+  $('speed').disabled=!stretchReady;$('speedReset').disabled=!stretchReady;
   $('seek').max=duration;
   ready=true;
   for(const id of ['play','stop','back','forward','seek'])$(id).disabled=false;
-  status('');paint(0);
+  status(stretchReady?'':'שינוי מהירות אינו נתמך בדפדפן זה; ניתן לנגן במהירות רגילה.');paint(0);
  }catch(e){status('טעינת השמע נכשלה. רענן את הדף ונסה שוב.');console.error(e)}
 }
 async function play(){
@@ -130,12 +176,16 @@ async function play(){
  await ctx.resume();
  if(rev!==generation||playing)return;
  if(position>=duration-.01)position=0;
- started=ctx.currentTime+.035;
- for(const t of tracks){
-  if(position>=t.buffer.duration)continue;
-  const source=ctx.createBufferSource(),gain=ctx.createGain();
-  source.buffer=t.buffer;gain.gain.value=0;source.connect(gain).connect(output);
-  t.source=source;t.gain=gain;source.start(started,position);
+ started=Math.ceil((ctx.currentTime+.035)*ctx.sampleRate)/ctx.sampleRate;
+ if(stretcher){
+  stretcher.port.postMessage({type:'play',position,rate,startFrame:Math.round(started*ctx.sampleRate),generation:rev});
+ }else{
+  for(const t of tracks){
+   if(position>=t.buffer.duration)continue;
+   const source=ctx.createBufferSource(),gain=ctx.createGain();
+   source.buffer=t.buffer;gain.gain.value=0;source.connect(gain).connect(output);
+   t.source=source;t.gain=gain;source.start(started,position);
+  }
  }
  playing=true;updateGains();$('play').textContent='Ⅱ השהה';tick();
 }
@@ -143,7 +193,8 @@ function pause(){
  generation++;
  if(playing)position=now();
  playing=false;cancelAnimationFrame(raf);
- for(const t of tracks){
+ if(stretcher)stretcher.port.postMessage({type:'pause'});
+ else for(const t of tracks){
   if(!t.source)continue;
   try{t.source.stop()}catch{}
   t.source.disconnect();t.gain.disconnect();t.source=t.gain=null;
@@ -159,6 +210,9 @@ $('seek').oninput=()=>{seeking=true;$('time').textContent=fmt(Number($('seek').v
 $('seek').onchange=()=>jump(Number($('seek').value));
 $('reset').onclick=()=>{for(const t of tracks){t.volume=1;t.mute=t.solo=false;t.slider.value=100;t.val.textContent='100%'}updateGains()};
 $('master').oninput=()=>{const v=Number($('master').value);$('masterVal').textContent=v+'%';if(output)output.gain.setTargetAtTime(v/100,ctx.currentTime,.015)};
+$('speed').oninput=e=>setRate(e.target.value);
+$('speedReset').onclick=()=>setRate(1);
 updateGains();prepare();
 </script>
 </body></html>
+
