@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>שיר היונה – 1.6</title>
+<title>שיר היונה – 1.7</title>
 <style>
 *{box-sizing:border-box}
 :root{font-family:Arial,sans-serif;color:#172842;background:#eef1f5;font-size:16px}
@@ -15,7 +15,7 @@ button:hover:not(:disabled){background:#e8eef8}
 button.active,button.primary{background:#245bbb;color:white;border-color:#245bbb}
 button.active:hover:not(:disabled),button.primary:hover:not(:disabled){background:#174a9d}
 button:disabled{opacity:.45;cursor:default}
-.track{display:grid;grid-template-columns:92px minmax(68px,1fr) 44px 60px 60px;gap:8px;align-items:center;padding:13px 0;border-bottom:1px solid #e2e6ec}
+.track{display:grid;grid-template-columns:92px minmax(68px,1fr) 44px 70px;gap:8px;align-items:center;padding:13px 0;border-bottom:1px solid #e2e6ec}
 .track button{padding:6px;font-size:14px}
 .value{font-variant-numeric:tabular-nums;text-align:center;direction:ltr}
 input[type=range]{accent-color:#245bbb;min-width:0;width:100%;margin:0;direction:ltr;height:32px}
@@ -38,8 +38,8 @@ input[type=range]{accent-color:#245bbb;min-width:0;width:100%;margin:0;direction
  main{padding:14px}
  h1{font-size:28px;margin-bottom:12px}
  .track{
-  grid-template-columns:minmax(0,1fr) 46px 62px 56px;
-  grid-template-areas:"name value mute solo" "slider slider slider slider";
+  grid-template-columns:minmax(0,1fr) 46px 70px;
+  grid-template-areas:"name value mute" "slider slider slider";
   column-gap:8px;row-gap:1px;
   padding:9px 0;
  }
@@ -47,7 +47,6 @@ input[type=range]{accent-color:#245bbb;min-width:0;width:100%;margin:0;direction
  .track input[type=range]{grid-area:slider;height:36px;width:100%;min-width:0}
  .track .value{grid-area:value;white-space:nowrap}
  .track button:nth-of-type(1){grid-area:mute}
- .track button:nth-of-type(2){grid-area:solo}
  .track button{font-size:13px;padding:4px;min-height:40px}
  .track label,.track .value,.master .value{user-select:none;-webkit-user-select:none}
  .master{gap:8px}
@@ -69,7 +68,7 @@ input[type=range]{accent-color:#245bbb;min-width:0;width:100%;margin:0;direction
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const tracks=[['סופרן','soprano'],['אלט','alto'],['גברים','men'],['פסנתר','piano']].map(([name,file],i)=>({name,file,i,buffer:null,volume:1,mute:false,solo:false,source:null,gain:null}));
+const tracks=[['סופרן','soprano'],['אלט','alto'],['גברים','men'],['פסנתר','piano']].map(([name,file],i)=>({name,file,i,buffer:null,volume:1,mute:false,source:null,gain:null}));
 let ctx,output,playing=false,position=0,started=0,duration=0,ready=false,raf=0,seeking=false,generation=0;
 let stretcher=null,rate=1;
 function initContext(){
@@ -84,32 +83,21 @@ function initContext(){
 }
 for(const t of tracks){
  const d=document.createElement('div');d.className='track';
- d.innerHTML='<label for="volume'+t.i+'">'+t.name+'</label><input id="volume'+t.i+'" type="range" min="0" max="100" value="100"><span class="value">100%</span><button aria-pressed="false">השתק</button><button aria-pressed="false">סולו</button>';
+ d.innerHTML='<label for="volume'+t.i+'">'+t.name+'</label><input id="volume'+t.i+'" type="range" min="0" max="100" value="100"><span class="value">100%</span><button aria-pressed="false">השתק</button>';
  $('tracks').append(d);
- const slider=d.querySelector('input'),val=d.querySelector('.value'),[mute,solo]=d.querySelectorAll('button');
- Object.assign(t,{slider,val,muteButton:mute,soloButton:solo});
+ const slider=d.querySelector('input'),val=d.querySelector('.value'),mute=d.querySelector('button');
+ Object.assign(t,{slider,val,muteButton:mute});
  slider.oninput=()=>{t.volume=Number(slider.value)/100;val.textContent=slider.value+'%';updateGains()};
- mute.onclick=()=>{
-  // An illuminated button can be either manual mute or a mute caused by solo.
-  // Clicking an automatically muted track makes it audible alongside the solo tracks.
-  const autoMute=tracks.some(v=>v.solo)&&!t.solo;
-  if(autoMute){t.mute=false;t.solo=true;}
-  else t.mute=!t.mute;
-  updateGains();
- };
- solo.onclick=()=>{t.solo=!t.solo;updateGains()};
+ mute.onclick=()=>{t.mute=!t.mute;updateGains()};
 }
 function selected(button,on){button.classList.toggle('active',on);button.setAttribute('aria-pressed',String(on))}
 function updateGains(){
- const solo=tracks.some(t=>t.solo);
  const norm=Math.sqrt(3);
  for(const t of tracks){
-  const autoMute=solo&&!t.solo;
-  const muted=t.mute||autoMute;
-  selected(t.muteButton,muted);selected(t.soloButton,t.solo);
-  t.muteButton.title=autoMute?'מושתק בגלל סולו — לחץ כדי לצרף להשמעה':(t.mute?'בטל השתקה':'השתק');
+  selected(t.muteButton,t.mute);
+  t.muteButton.title=t.mute?'בטל השתקה':'השתק';
   if(t.gain){
-   const g=muted?0:t.volume/norm;
+   const g=t.mute?0:t.volume/norm;
    t.gain.gain.setTargetAtTime(g,ctx.currentTime,.012);
   }
  }
@@ -218,12 +206,13 @@ $('play').onclick=()=>playing?pause():handlePlay();
 $('stop').onclick=stop;$('back').onclick=()=>jump(now()-10);$('forward').onclick=()=>jump(now()+10);
 $('seek').oninput=()=>{seeking=true;$('time').textContent=fmt(Number($('seek').value))+' / '+fmt(duration)};
 $('seek').onchange=()=>jump(Number($('seek').value));
-$('reset').onclick=()=>{for(const t of tracks){t.volume=1;t.mute=t.solo=false;t.slider.value=100;t.val.textContent='100%'}updateGains()};
+$('reset').onclick=()=>{for(const t of tracks){t.volume=1;t.mute=false;t.slider.value=100;t.val.textContent='100%'}updateGains()};
 $('master').oninput=()=>{const v=Number($('master').value);$('masterVal').textContent=v+'%';if(output)output.gain.setTargetAtTime(v/100,ctx.currentTime,.015)};
 $('speed').oninput=e=>setRate(e.target.value);
 $('speedReset').onclick=()=>setRate(1);
 updateGains();prepare();
 </script>
 </body></html>
+
 
 
