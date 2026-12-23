@@ -18,7 +18,7 @@ class ChoirStretchProcessor extends AudioWorkletProcessor {
     this.port.onmessage = ({data: m}) => {
       if (m.type === 'track') {
         this.tracks[m.index] = m.channels;
-        this.length = Math.max(this.length, m.channels[0].length);
+        this.length = this.tracks.reduce((length, track) => Math.max(length, track?.[0].length || 0), 0);
         this.port.postMessage({type:'track-ready',index:m.index});
       } else if (m.type === 'play') {
         this.rate = m.rate;

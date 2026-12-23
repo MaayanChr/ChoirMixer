@@ -3,13 +3,17 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>שיר היונה – 1.7</title>
+<title>שיר היונה – 1.8</title>
 <style>
 *{box-sizing:border-box}
 :root{font-family:Arial,sans-serif;color:#172842;background:#eef1f5;font-size:16px}
 body{margin:0;padding:clamp(12px,4vw,32px)}
 main{max-width:690px;margin:auto;background:#fff;border:1px solid #d6dce5;border-radius:16px;padding:clamp(16px,4vw,30px);box-shadow:0 5px 24px #22334413}
 h1{margin:0 0 22px;font-size:30px;text-align:center}
+.recordings{border:0;padding:0;margin:0 0 8px;display:flex;gap:8px 20px;align-items:center;justify-content:center;flex-wrap:wrap}
+.recordings label{display:inline-flex;align-items:center;gap:7px;min-height:36px;cursor:pointer;white-space:nowrap}
+.recordings input{accent-color:#245bbb;margin:0;width:18px;height:18px}
+.recordings[disabled]{opacity:.6}
 button{font:inherit;cursor:pointer;padding:10px 13px;border:1px solid #bfc9d8;border-radius:8px;background:#f7f9fc;color:#172943;min-height:42px}
 button:hover:not(:disabled){background:#e8eef8}
 button.active,button.primary{background:#245bbb;color:white;border-color:#245bbb}
@@ -56,6 +60,10 @@ input[type=range]{accent-color:#245bbb;min-width:0;width:100%;margin:0;direction
 </head>
 <body><main>
 <h1>שיר היונה</h1>
+<fieldset id="recordings" class="recordings" aria-label="בחירת הקלטה" disabled>
+<label><input type="radio" name="recording" value="original" checked>הקלטה מקורית</label>
+<label><input type="radio" name="recording" value="women">עם קולות נשים</label>
+</fieldset>
 <div id="tracks"></div>
 <button id="reset">איפוס עוצמות</button>
 <div class="master"><label for="master">עוצמה כללית</label><input id="master" type="range" min="0" max="100" value="80"><span id="masterVal" class="value">80%</span></div>
@@ -70,7 +78,7 @@ input[type=range]{accent-color:#245bbb;min-width:0;width:100%;margin:0;direction
 const $=id=>document.getElementById(id);
 const tracks=[['סופרן','soprano'],['אלט','alto'],['גברים','men'],['פסנתר','piano']].map(([name,file],i)=>({name,file,i,buffer:null,volume:1,mute:false,source:null,gain:null}));
 let ctx,output,playing=false,position=0,started=0,duration=0,ready=false,raf=0,seeking=false,generation=0;
-let stretcher=null,rate=1;
+let stretcher=null,rate=1,recording="original",switching=false;
 function initContext(){
  if(ctx)return ctx;
  const Audio=window.AudioContext||window.webkitAudioContext;
@@ -116,7 +124,7 @@ function tick(){
 async function initStretcher(c){
  if(!c.audioWorklet||typeof AudioWorkletNode!=='function')return false;
  try{
-  await c.audioWorklet.addModule('./pitch-stretch-worklet.js?v=1.5');
+  await c.audioWorklet.addModule('./pitch-stretch-worklet.js?v=1.8');
   stretcher=new AudioWorkletNode(c,'choir-stretch',{numberOfInputs:0,numberOfOutputs:tracks.length,outputChannelCount:tracks.map(()=>2)});
   stretcher.port.onmessage=({data:m})=>{
    if(m.type==='ended'&&playing&&m.generation===generation){
@@ -145,31 +153,75 @@ function setRate(value){
  $('speed').value=String(v);$('speedVal').textContent=v.toFixed(1)+'×';
  if(stretcher)stretcher.port.postMessage({type:'rate',rate:v});
 }
+function fileFor(t,mode){
+ return t.file+(mode==='women'&&t.i<2?'_high':'');
+}
+async function fetchTrack(t,mode){
+ const response=await fetch('./audio/'+fileFor(t,mode)+'.mp3?v=1.8');
+ if(!response.ok)throw Error(t.name+' ('+response.status+')');
+ return ctx.decodeAudioData(await response.arrayBuffer());
+}
+function installTrack(t,buffer){
+ if(stretcher){
+  const left=buffer.getChannelData(0).slice();
+  const right=buffer.getChannelData(Math.min(1,buffer.numberOfChannels-1)).slice();
+  stretcher.port.postMessage({type:'track',index:t.i,channels:[left,right]},[left.buffer,right.buffer]);
+ }else t.buffer=buffer;
+}
+function enablePlayback(on){
+ for(const id of ['play','stop','back','forward','seek'])$(id).disabled=!on;
+ $('speed').disabled=!on||!stretcher;
+ $('speedReset').disabled=!on||!stretcher;
+ $('recordings').disabled=!on;
+}
+function normalStatus(){status(stretcher?'':'שינוי מהירות אינו נתמך בדפדפן זה; ניתן לנגן במהירות רגילה.')}
 async function prepare(){
  if(location.protocol==='file:'){status('לבדיקה מקומית יש להפעיל את Start_Local.bat במקום לפתוח את index.html ישירות.');return;}
  try{
   const c=initContext();
-  const stretchReady=await initStretcher(c);
+  await initStretcher(c);
   for(const t of tracks){
-   const response=await fetch('./audio/'+t.file+'.mp3');
-   if(!response.ok)throw Error(t.name+' ('+response.status+')');
-   const buffer=await c.decodeAudioData(await response.arrayBuffer());
+   const buffer=await fetchTrack(t,recording);
    duration=Math.max(duration,buffer.duration);
-   if(stretchReady){
-    const left=buffer.getChannelData(0).slice();
-    const right=buffer.getChannelData(Math.min(1,buffer.numberOfChannels-1)).slice();
-    stretcher.port.postMessage({type:'track',index:t.i,channels:[left,right]},[left.buffer,right.buffer]);
-   }else t.buffer=buffer;
+   installTrack(t,buffer);
   }
-  $('speed').disabled=!stretchReady;$('speedReset').disabled=!stretchReady;
   $('seek').max=duration;
   ready=true;
-  for(const id of ['play','stop','back','forward','seek'])$(id).disabled=false;
-  status(stretchReady?'':'שינוי מהירות אינו נתמך בדפדפן זה; ניתן לנגן במהירות רגילה.');paint(0);
+  enablePlayback(true);
+  normalStatus();paint(0);
  }catch(e){status('טעינת השמע נכשלה. רענן את הדף ונסה שוב.');console.error(e)}
 }
+async function changeRecording(mode){
+ if(!ready||switching||mode===recording)return;
+ const was=playing;
+ pause();
+ switching=true;
+ enablePlayback(false);
+ status('טוען הקלטה…');
+ try{
+  // Fetch both replacement voices before replacing either one. Shared
+  // men and piano remain loaded; volume, mute, rate and playhead persist.
+  const voices=tracks.slice(0,2);
+  const replacements=await Promise.all(voices.map(t=>fetchTrack(t,mode)));
+  for(let i=0;i<voices.length;i++)installTrack(voices[i],replacements[i]);
+  recording=mode;
+  normalStatus();
+ }catch(e){
+  console.error(e);
+  status('טעינת ההקלטה נכשלה. ההקלטה הקודמת נשארה. נסה שוב.');
+ }finally{
+  for(const radio of $('recordings').querySelectorAll('input'))radio.checked=radio.value===recording;
+  switching=false;
+  enablePlayback(true);
+  paint(position);
+  if(was&&position<duration)handlePlay();
+ }
+}
+for(const radio of $('recordings').querySelectorAll('input')){
+ radio.onchange=()=>{if(radio.checked)changeRecording(radio.value)};
+}
 async function play(){
- if(!ready||playing)return;
+ if(!ready||playing||switching)return;
  const rev=++generation;
  await ctx.resume();
  if(rev!==generation||playing)return;
