@@ -3,14 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>שיר היונה – 1.8</title>
+<title>שיר היונה – 1.9</title>
 <style>
 *{box-sizing:border-box}
 :root{font-family:Arial,sans-serif;color:#172842;background:#eef1f5;font-size:16px}
 body{margin:0;padding:clamp(12px,4vw,32px)}
-main{max-width:690px;margin:auto;background:#fff;border:1px solid #d6dce5;border-radius:16px;padding:clamp(16px,4vw,30px);box-shadow:0 5px 24px #22334413}
-h1{margin:0 0 22px;font-size:30px;text-align:center}
-.recordings{border:0;padding:0;margin:0 0 8px;display:flex;gap:8px 20px;align-items:center;justify-content:center;flex-wrap:wrap}
+main{max-width:690px;margin:auto;background:#fff;border:1px solid #d6dce5;border-radius:16px;padding:clamp(14px,3.6vw,26px) clamp(16px,4vw,30px);box-shadow:0 5px 24px #22334413}
+h1{margin:0 0 16px;font-size:30px;text-align:center}
+.recording-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 6px}
+.recordings{border:0;padding:0;margin:0;min-width:0;display:flex;gap:12px;align-items:center;justify-content:flex-start;flex:1;flex-wrap:nowrap}
 .recordings label{display:inline-flex;align-items:center;gap:7px;min-height:36px;cursor:pointer;white-space:nowrap}
 .recordings input{accent-color:#245bbb;margin:0;width:18px;height:18px}
 .recordings[disabled]{opacity:.6}
@@ -19,33 +20,39 @@ button:hover:not(:disabled){background:#e8eef8}
 button.active,button.primary{background:#245bbb;color:white;border-color:#245bbb}
 button.active:hover:not(:disabled),button.primary:hover:not(:disabled){background:#174a9d}
 button:disabled{opacity:.45;cursor:default}
-.track{display:grid;grid-template-columns:92px minmax(68px,1fr) 44px 70px;gap:8px;align-items:center;padding:13px 0;border-bottom:1px solid #e2e6ec}
+.track{display:grid;grid-template-columns:92px minmax(68px,1fr) 44px 70px;gap:8px;align-items:center;padding:12px 0;border-bottom:1px solid #e2e6ec}
 .track button{padding:6px;font-size:14px}
 .value{font-variant-numeric:tabular-nums;text-align:center;direction:ltr}
 input[type=range]{accent-color:#245bbb;min-width:0;width:100%;margin:0;direction:ltr;height:32px}
-.master{display:flex;align-items:center;gap:10px;margin:16px 0}
+.master{display:flex;align-items:center;gap:10px;margin:13px 0}
 .master label{white-space:nowrap}
 .master input{flex:1}
-.speed{display:flex;align-items:center;gap:8px;margin:8px 0 12px;flex-wrap:nowrap}
+.speed{display:flex;align-items:center;gap:8px;margin:7px 0 10px;flex-wrap:nowrap}
 .speed label{white-space:nowrap}
 .speed input{flex:1;min-width:0}
 .speed .value{min-width:44px}
 .speed button{min-height:36px;padding:4px 8px;font-size:14px;white-space:nowrap}
-.transport{display:grid;grid-template-columns:1fr 1.5fr 1fr 1fr;gap:8px;direction:ltr;margin-top:16px}
+.transport{display:grid;grid-template-columns:1fr 1.5fr 1fr 1fr;gap:8px;direction:ltr;margin-top:13px}
 .transport button{direction:rtl}
 #time{direction:ltr;font-variant-numeric:tabular-nums;text-align:center;font-size:17px}
 #status{padding:12px;background:#eef4ff;border-radius:8px;text-align:center;margin:12px 0}
 #status[hidden]{display:none}
-#reset{display:block;margin-top:10px;margin-inline-start:auto;font-size:14px;padding:6px 10px;min-height:36px}
+#reset{flex:none;white-space:nowrap;margin:0;font-size:14px;padding:6px 10px;min-height:36px}
 @media(max-width:560px){
  body{padding:10px}
- main{padding:14px}
- h1{font-size:28px;margin-bottom:12px}
+ main{padding:12px 14px}
+ h1{font-size:28px;margin-bottom:9px}
+ .recording-row{gap:5px;margin-bottom:4px}
+ .recordings{gap:6px;justify-content:space-between}
+ .recordings label{gap:3px;font-size:clamp(11px,3.3vw,14px)}
+ .recordings input{width:15px;height:15px;flex:none}
+ #reset{font-size:clamp(11px,3.3vw,14px);padding:4px 5px;min-height:36px}
+
  .track{
   grid-template-columns:minmax(0,1fr) 46px 70px;
   grid-template-areas:"name value mute" "slider slider slider";
   column-gap:8px;row-gap:1px;
-  padding:9px 0;
+  padding:8px 0;
  }
  .track label{grid-area:name;font-weight:600}
  .track input[type=range]{grid-area:slider;height:36px;width:100%;min-width:0}
@@ -60,12 +67,14 @@ input[type=range]{accent-color:#245bbb;min-width:0;width:100%;margin:0;direction
 </head>
 <body><main>
 <h1>שיר היונה</h1>
+<div class="recording-row">
 <fieldset id="recordings" class="recordings" aria-label="בחירת הקלטה" disabled>
 <label><input type="radio" name="recording" value="original" checked>הקלטה מקורית</label>
 <label><input type="radio" name="recording" value="women">עם קולות נשים</label>
 </fieldset>
-<div id="tracks"></div>
 <button id="reset">איפוס עוצמות</button>
+</div>
+<div id="tracks"></div>
 <div class="master"><label for="master">עוצמה כללית</label><input id="master" type="range" min="0" max="100" value="80"><span id="masterVal" class="value">80%</span></div>
 <div class="speed"><label for="speed">מהירות</label><input id="speed" type="range" min="0.5" max="2" step="0.1" value="1" disabled><span id="speedVal" class="value">1.0×</span><button id="speedReset" disabled title="חזרה למהירות רגילה">1×</button></div>
 <div id="status" role="status">טוען שמע…</div>
