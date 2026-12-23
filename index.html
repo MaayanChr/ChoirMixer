@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>שיר היונה – 1.5</title>
+<title>שיר היונה – 1.6</title>
 <style>
 *{box-sizing:border-box}
 :root{font-family:Arial,sans-serif;color:#172842;background:#eef1f5;font-size:16px}
@@ -89,7 +89,14 @@ for(const t of tracks){
  const slider=d.querySelector('input'),val=d.querySelector('.value'),[mute,solo]=d.querySelectorAll('button');
  Object.assign(t,{slider,val,muteButton:mute,soloButton:solo});
  slider.oninput=()=>{t.volume=Number(slider.value)/100;val.textContent=slider.value+'%';updateGains()};
- mute.onclick=()=>{t.mute=!t.mute;updateGains()};
+ mute.onclick=()=>{
+  // An illuminated button can be either manual mute or a mute caused by solo.
+  // Clicking an automatically muted track makes it audible alongside the solo tracks.
+  const autoMute=tracks.some(v=>v.solo)&&!t.solo;
+  if(autoMute){t.mute=false;t.solo=true;}
+  else t.mute=!t.mute;
+  updateGains();
+ };
  solo.onclick=()=>{t.solo=!t.solo;updateGains()};
 }
 function selected(button,on){button.classList.toggle('active',on);button.setAttribute('aria-pressed',String(on))}
@@ -97,9 +104,12 @@ function updateGains(){
  const solo=tracks.some(t=>t.solo);
  const norm=Math.sqrt(3);
  for(const t of tracks){
-  selected(t.muteButton,t.mute);selected(t.soloButton,t.solo);
+  const autoMute=solo&&!t.solo;
+  const muted=t.mute||autoMute;
+  selected(t.muteButton,muted);selected(t.soloButton,t.solo);
+  t.muteButton.title=autoMute?'מושתק בגלל סולו — לחץ כדי לצרף להשמעה':(t.mute?'בטל השתקה':'השתק');
   if(t.gain){
-   const g=!t.mute&&(!solo||t.solo)?t.volume/norm:0;
+   const g=muted?0:t.volume/norm;
    t.gain.gain.setTargetAtTime(g,ctx.currentTime,.012);
   }
  }
@@ -215,4 +225,5 @@ $('speedReset').onclick=()=>setRate(1);
 updateGains();prepare();
 </script>
 </body></html>
+
 
